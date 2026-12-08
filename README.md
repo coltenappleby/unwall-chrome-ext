@@ -1,6 +1,6 @@
 # unwalled
 
-A minimal, Chrome-only Manifest V3 extension that redirects the current tab URL to `https://unwall.app/{current_url}` when you click the toolbar icon.
+A minimal, Chrome-only Manifest V3 extension that redirects the current tab URL to `https://unwall.app/{current_url}` when you click the toolbar icon. If the tab is already on an `unwall.app` URL that wraps another page, clicking the icon sends you back to that original URL instead.
 
 ## Privacy & Permissions
 
@@ -13,7 +13,7 @@ A minimal, Chrome-only Manifest V3 extension that redirects the current tab URL 
 1. Open `chrome://extensions` in Google Chrome.
 2. Enable **Developer mode** (top right).
 3. Click **Load unpacked** and select this repository folder.
-4. Pin **unwalled** to your Chrome toolbar if desired, then click it on any `http://` or `https://` page to redirect to `https://unwall.app/{current_url}`.
+4. Pin **unwalled** to your Chrome toolbar if desired, then click it on any `http://` or `https://` page to redirect to `https://unwall.app/{current_url}`. Clicking it again on the unwalled page returns you to the original URL.
 
 ## Development & Tests
 

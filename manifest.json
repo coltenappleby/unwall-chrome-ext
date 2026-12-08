@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "unwalled",
   "version": "1.0.0",
-  "description": "Redirect the current tab URL to unwall.app/{current_url} without reading page content.",
+  "description": "Toggle the current tab between unwall.app/{current_url} and the original URL, without reading page content.",
   "minimum_chrome_version": "92",
   "permissions": [
     "activeTab"

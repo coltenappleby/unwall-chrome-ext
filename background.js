@@ -1,4 +1,4 @@
-import { buildUnwallUrl } from "./redirect.js";
+import { buildUnwallUrl, buildOriginalUrl } from "./redirect.js";
 
 export async function handleActionClick(tab) {
   if (!tab || typeof tab.id !== "number" || tab.id < 0) {
@@ -6,7 +6,8 @@ export async function handleActionClick(tab) {
   }
 
   const currentUrl = tab.pendingUrl || tab.url;
-  const targetUrl = buildUnwallUrl(currentUrl);
+  // Toggle: if already unwalled, go back to the original URL; otherwise wrap it.
+  const targetUrl = buildOriginalUrl(currentUrl) ?? buildUnwallUrl(currentUrl);
   if (!targetUrl) {
     return;
   }

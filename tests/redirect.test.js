@@ -4,7 +4,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { buildUnwallUrl, isUnwallHostname, UNWALL_ORIGIN } from "../redirect.js";
+import {
+  buildUnwallUrl,
+  buildOriginalUrl,
+  isUnwallHostname,
+  UNWALL_ORIGIN,
+} from "../redirect.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, "..");
@@ -81,6 +86,79 @@ test("buildUnwallUrl rejects non-http(s) and invalid URLs", () => {
   }
 });
 
+test("buildOriginalUrl extracts the original URL from an unwall URL", () => {
+  assert.equal(
+    buildOriginalUrl("https://unwall.app/https://www.nytimes.com/2026/05/01/world/story.html"),
+    "https://www.nytimes.com/2026/05/01/world/story.html"
+  );
+  assert.equal(
+    buildOriginalUrl("https://unwall.app/http://example.com/article?id=42&ref=rss#section"),
+    "http://example.com/article?id=42&ref=rss#section"
+  );
+  assert.equal(
+    buildOriginalUrl("https://unwall.app/https://example.com:8443/path/to/page"),
+    "https://example.com:8443/path/to/page"
+  );
+  // Percent-encoded wrapped URLs are decoded back.
+  assert.equal(
+    buildOriginalUrl("https://unwall.app/https%3A%2F%2Fexample.com%2Fsearch%3Fq%3Dcats"),
+    "https://example.com/search?q=cats"
+  );
+  // Round trip: wrapping then unwrapping returns the original URL.
+  const original = "https://news.ycombinator.com/item?id=1";
+  const wrapped = buildUnwallUrl(original);
+  assert.equal(buildOriginalUrl(wrapped), original);
+});
+
+test("buildOriginalUrl handles schemeless wrapped URLs served by unwall.app", () => {
+  assert.equal(
+    buildOriginalUrl(
+      "https://unwall.app/www.theverge.com/ai-artificial-intelligence/1051371/nvidia-microsoft-openai-ai-agents-connect"
+    ),
+    "https://www.theverge.com/ai-artificial-intelligence/1051371/nvidia-microsoft-openai-ai-agents-connect"
+  );
+  assert.equal(
+    buildOriginalUrl("https://unwall.app/example.com:8443/path?query=1#frag"),
+    "https://example.com:8443/path?query=1#frag"
+  );
+  // Single-label first segments are unwall.app's own pages, not domains.
+  assert.equal(buildOriginalUrl("https://unwall.app/pricing"), null);
+  assert.equal(buildOriginalUrl("https://unwall.app/about"), null);
+});
+
+test("buildOriginalUrl rejects non-unwall URLs and unwall URLs without a wrapped target", () => {
+  const rejected = [
+    "",
+    "   ",
+    null,
+    undefined,
+    123,
+    "not-a-url",
+    "https://example.com/",
+    "chrome://extensions/",
+    "file:///home/user/article.html",
+    // Unwall pages with no wrapped URL to return to.
+    "https://unwall.app/",
+    "https://unwall.app",
+    "https://live.unwall.app/",
+    "https://unwall.app/not a url",
+    "https://unwall.app/chrome%3A%2F%2Fextensions%2F",
+    "https://unwall.app/file%3A%2F%2F%2Fhome%2Fuser%2Fa",
+    // Doubly wrapped URLs stay null to avoid redirect loops.
+    "https://unwall.app/https%3A%2F%2Funwall.app%2Fhttps%3A%2F%2Fexample.com",
+    // Malformed percent-encoding cannot be decoded.
+    "https://unwall.app/https%3A%2F%2Fexample.com%2F%E0%A4%A",
+  ];
+
+  for (const input of rejected) {
+    assert.equal(
+      buildOriginalUrl(input),
+      null,
+      `expected null for ${String(input)}`
+    );
+  }
+});
+
 test("background.js registers action listener synchronously and redirects active tab", async () => {
   const listeners = [];
   const updates = [];
@@ -134,9 +212,8 @@ test("background.js registers action listener synchronously and redirects active
       },
     ]);
 
-    // Does not redirect unwall.app or internal Chrome tabs or invalid tab IDs
+    // Does not redirect internal Chrome tabs or invalid tab IDs
     updates.length = 0;
-    await handleActionClick({ id: 10, url: "https://unwall.app/https://ft.com" });
     await handleActionClick({ id: 11, url: "chrome://extensions/" });
     await handleActionClick({ id: -1, url: "https://example.com/" });
     await handleActionClick(null);
@@ -149,6 +226,83 @@ test("background.js registers action listener synchronously and redirects active
     await assert.doesNotReject(() =>
       handleActionClick({ id: 99, url: "https://example.com/article" })
     );
+  } finally {
+    delete globalThis.chrome;
+  }
+});
+
+test("background.js toggles back to the original URL when already unwalled", async () => {
+  const listeners = [];
+  const updates = [];
+
+  globalThis.chrome = {
+    action: {
+      onClicked: {
+        addListener(fn) {
+          listeners.push(fn);
+        },
+      },
+    },
+    tabs: {
+      async update(tabId, props) {
+        updates.push({ tabId, props });
+      },
+    },
+  };
+
+  try {
+    const { handleActionClick } = await import(`../background.js?test=${Date.now()}`);
+
+    // Clicking on an unwall URL returns to the original URL.
+    await handleActionClick({
+      id: 10,
+      url: "https://unwall.app/https://www.ft.com/content/12345",
+    });
+    assert.deepEqual(updates, [
+      {
+        tabId: 10,
+        props: {
+          url: "https://www.ft.com/content/12345",
+        },
+      },
+    ]);
+
+    // pendingUrl takes precedence if navigation to an unwall URL is in progress
+    updates.length = 0;
+    await handleActionClick({
+      id: 12,
+      url: "https://www.example.com/",
+      pendingUrl: "https://unwall.app/https://www.reuters.com/world/story",
+    });
+    assert.deepEqual(updates, [
+      {
+        tabId: 12,
+        props: {
+          url: "https://www.reuters.com/world/story",
+        },
+      },
+    ]);
+
+    // Schemeless unwall URLs (unwall.app's canonical form) toggle back too.
+    updates.length = 0;
+    await handleActionClick({
+      id: 15,
+      url: "https://unwall.app/www.theverge.com/ai-artificial-intelligence/1051371/story",
+    });
+    assert.deepEqual(updates, [
+      {
+        tabId: 15,
+        props: {
+          url: "https://www.theverge.com/ai-artificial-intelligence/1051371/story",
+        },
+      },
+    ]);
+
+    // Unwall pages without a wrapped URL (e.g. the app root) do nothing.
+    updates.length = 0;
+    await handleActionClick({ id: 13, url: "https://unwall.app/" });
+    await handleActionClick({ id: 14, url: "https://live.unwall.app/" });
+    assert.equal(updates.length, 0);
   } finally {
     delete globalThis.chrome;
   }
