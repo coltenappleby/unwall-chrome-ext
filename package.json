@@ -1,0 +1,10 @@
+{
+  "name": "unwalled",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Chrome-only MV3 extension that redirects the current URL to unwall.app/{current_url}.",
+  "scripts": {
+    "test": "node --test tests/*.test.js"
+  }
+}
